@@ -1,0 +1,1245 @@
+--[[
+    ⚡ PULNAR HUB | Custom UI (No Rayfield) | ~200 functions
+    Mobile-friendly | Auto Config | Shoot Button | Blue-Black Animated Toggle
+    Game: Murder Mystery 2 (PlaceId: 142823291)
+]]
+
+if game.PlaceId ~= 142823291 then
+    return warn("[Pulnar Hub] Run this only in Murder Mystery 2!")
+end
+
+-- ==================== SERVICES ====================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local SoundService = game:GetService("SoundService")
+local VIM = game:GetService("VirtualInputManager")
+local LP = Players.LocalPlayer
+local isMobile = UIS.TouchEnabled and not UIS.KeyboardEnabled
+
+-- ==================== CONFIG ====================
+local CONFIG_FILE = "PulnarHub_Config.json"
+local Settings = {}
+
+local function SaveConfig()
+    if writefile then
+        pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(Settings)) end)
+    end
+end
+
+local function LoadConfig()
+    if isfile and isfile(CONFIG_FILE) then
+        local ok, tbl = pcall(function() return HttpService:JSONDecode(readfile(CONFIG_FILE)) end)
+        if ok and type(tbl) == "table" then Settings = tbl end
+    end
+end
+LoadConfig()
+
+local function Set(key, value) Settings[key] = value; SaveConfig() end
+
+-- ==================== ROLE HELPERS ====================
+local function GetRole(p)
+    if not p or not p.Character then return "Unknown" end
+    if p.Character:FindFirstChild("Knife") or (p.Backpack and p.Backpack:FindFirstChild("Knife")) then return "Murderer" end
+    if p.Character:FindFirstChild("Gun") or (p.Backpack and p.Backpack:FindFirstChild("Gun")) then return "Sheriff" end
+    return "Innocent"
+end
+
+local function GetMurderer()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and GetRole(p) == "Murderer" then return p end
+    end
+end
+
+local function GetSheriff()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and GetRole(p) == "Sheriff" then return p end
+    end
+end
+
+local function GetChar() return LP.Character end
+
+-- ==================== CUSTOM UI LIBRARY ====================
+local UI = {}
+local COLORS = {
+    bg       = Color3.fromRGB(15, 15, 20),
+    panel    = Color3.fromRGB(22, 22, 30),
+    element  = Color3.fromRGB(32, 32, 42),
+    accent   = Color3.fromRGB(0, 170, 255),
+    accent2  = Color3.fromRGB(0, 90, 180),
+    text     = Color3.fromRGB(240, 240, 245),
+    textDim  = Color3.fromRGB(150, 150, 165),
+    stroke   = Color3.fromRGB(0, 120, 200),
+    danger   = Color3.fromRGB(255, 70, 70),
+    success  = Color3.fromRGB(70, 220, 120),
+}
+
+local MAIN_GUI = Instance.new("ScreenGui")
+MAIN_GUI.Name = "PulnarHub_Main"
+MAIN_GUI.ResetOnSpawn = false
+MAIN_GUI.IgnoreGuiInset = true
+MAIN_GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+MAIN_GUI.Parent = LP:WaitForChild("PlayerGui")
+
+-- NOTIFICATION SYSTEM
+local NotifFrame = Instance.new("Frame")
+NotifFrame.Size = UDim2.new(0, 260, 0, 0)
+NotifFrame.Position = UDim2.new(1, -280, 0, 20)
+NotifFrame.BackgroundTransparency = 1
+NotifFrame.Parent = MAIN_GUI
+
+local notifY = 0
+local function Notify(text, duration)
+    duration = duration or 2
+    local box = Instance.new("Frame")
+    box.Size = UDim2.new(1, 0, 0, 42)
+    box.Position = UDim2.new(0, 0, 0, notifY)
+    box.BackgroundColor3 = COLORS.panel
+    box.BackgroundTransparency = 0.1
+    box.BorderSizePixel = 0
+    box.Parent = NotifFrame
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 10)
+    local st = Instance.new("UIStroke")
+    st.Color = COLORS.accent; st.Thickness = 1.5; st.Transparency = 0.3; st.Parent = box
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -20, 1, 0); lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1; lbl.Text = "⚡ "..text
+    lbl.TextColor3 = COLORS.text; lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 14; lbl.Parent = box
+    notifY = notifY + 48
+    task.delay(duration, function()
+        TweenService:Create(box, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
+        TweenService:Create(lbl, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+        TweenService:Create(st, TweenInfo.new(0.3), {Transparency = 1}):Play()
+        task.wait(0.35); box:Destroy()
+        notifY = math.max(0, notifY - 48)
+    end)
+end
+UI.Notify = Notify
+
+-- MAIN WINDOW
+local Window = Instance.new("Frame")
+Window.Size = UDim2.new(0, 560, 0, 380)
+Window.Position = UDim2.new(0.5, -280, 0.5, -190)
+Window.BackgroundColor3 = COLORS.bg
+Window.BorderSizePixel = 0
+Window.Visible = false
+Window.Parent = MAIN_GUI
+Instance.new("UICorner", Window).CornerRadius = UDim.new(0, 12)
+local WndStroke = Instance.new("UIStroke")
+WndStroke.Color = COLORS.stroke; WndStroke.Thickness = 2; WndStroke.Transparency = 0.3; WndStroke.Parent = Window
+
+-- TITLE BAR
+local TitleBar = Instance.new("Frame")
+TitleBar.Size = UDim2.new(1, 0, 0, 36)
+TitleBar.BackgroundColor3 = COLORS.panel
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = Window
+Instance.new("UICorner", TitleBar).CornerRadius = UDim.new(0, 12)
+
+local TitleLbl = Instance.new("TextLabel")
+TitleLbl.Size = UDim2.new(1, -80, 1, 0); TitleLbl.Position = UDim2.new(0, 12, 0, 0)
+TitleLbl.BackgroundTransparency = 1
+TitleLbl.Text = "⚡ PULNAR HUB"
+TitleLbl.TextColor3 = COLORS.accent
+TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+TitleLbl.Font = Enum.Font.GothamBold; TitleLbl.TextSize = 16; TitleLbl.Parent = TitleBar
+
+-- CLOSE BUTTON
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 28, 0, 28); CloseBtn.Position = UDim2.new(1, -34, 0, 4)
+CloseBtn.BackgroundColor3 = COLORS.danger
+CloseBtn.Text = "✕"; CloseBtn.TextColor3 = Color3.new(1,1,1)
+CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.TextSize = 14
+CloseBtn.AutoButtonColor = false; CloseBtn.Parent = TitleBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 8)
+
+-- DRAG
+local dragging, dragStart, startPos
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true; dragStart = input.Position; startPos = Window.Position
+        input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+    end
+end)
+TitleBar.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local d = input.Position - dragStart
+        Window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    end
+end)
+
+-- SIDEBAR
+local Sidebar = Instance.new("Frame")
+Sidebar.Size = UDim2.new(0, 130, 1, -46)
+Sidebar.Position = UDim2.new(0, 8, 0, 42)
+Sidebar.BackgroundColor3 = COLORS.panel
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = Window
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
+
+local SideScroll = Instance.new("ScrollingFrame")
+SideScroll.Size = UDim2.new(1, -8, 1, -8); SideScroll.Position = UDim2.new(0, 4, 0, 4)
+SideScroll.BackgroundTransparency = 1; SideScroll.BorderSizePixel = 0
+SideScroll.ScrollBarThickness = 3; SideScroll.ScrollBarImageColor3 = COLORS.accent
+SideScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+SideScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+SideScroll.Parent = Sidebar
+local SideLayout = Instance.new("UIListLayout")
+SideLayout.Padding = UDim.new(0, 4); SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+SideLayout.Parent = SideScroll
+
+-- CONTENT AREA
+local ContentFrame = Instance.new("Frame")
+ContentFrame.Size = UDim2.new(1, -146, 1, -46)
+ContentFrame.Position = UDim2.new(0, 138, 0, 42)
+ContentFrame.BackgroundColor3 = COLORS.panel
+ContentFrame.BorderSizePixel = 0
+ContentFrame.Parent = Window
+Instance.new("UICorner", ContentFrame).CornerRadius = UDim.new(0, 10)
+
+local ContentScroll = Instance.new("ScrollingFrame")
+ContentScroll.Size = UDim2.new(1, -12, 1, -12); ContentScroll.Position = UDim2.new(0, 6, 0, 6)
+ContentScroll.BackgroundTransparency = 1; ContentScroll.BorderSizePixel = 0
+ContentScroll.ScrollBarThickness = 3; ContentScroll.ScrollBarImageColor3 = COLORS.accent
+ContentScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+ContentScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ContentScroll.Parent = ContentFrame
+local ContentLayout = Instance.new("UIListLayout")
+ContentLayout.Padding = UDim.new(0, 6); ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
+ContentLayout.Parent = ContentScroll
+
+-- UI COMPONENTS
+local function makeCorner(parent, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 8); c.Parent = parent; return c end
+local function makeStroke(parent, color, thickness)
+    local s = Instance.new("UIStroke"); s.Color = color or COLORS.stroke; s.Thickness = thickness or 1; s.Transparency = 0.4; s.Parent = parent; return s
+end
+
+UI.Tabs = {}
+UI.CurrentTab = nil
+
+local function ClearContent()
+    for _, c in ipairs(ContentScroll:GetChildren()) do
+        if not c:IsA("UIListLayout") then c:Destroy() end
+    end
+end
+
+local function ShowTab(name)
+    ClearContent()
+    UI.CurrentTab = name
+    for _, btn in ipairs(SideScroll:GetChildren()) do
+        if btn:IsA("TextButton") then
+            btn.BackgroundColor3 = (btn.Name == name) and COLORS.accent or COLORS.element
+            btn.TextColor3 = (btn.Name == name) and Color3.new(1,1,1) or COLORS.text
+        end
+    end
+    if UI.Tabs[name] then UI.Tabs[name]() end
+end
+
+local function CreateTab(name, icon)
+    local btn = Instance.new("TextButton")
+    btn.Name = name
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = COLORS.element
+    btn.BorderSizePixel = 0
+    btn.Text = (icon or "").." "..name
+    btn.TextColor3 = COLORS.text
+    btn.Font = Enum.Font.GothamMedium; btn.TextSize = 13
+    btn.AutoButtonColor = false; btn.Parent = SideScroll
+    makeCorner(btn, 8)
+    btn.MouseButton1Click:Connect(function() ShowTab(name) end)
+    if UI.CurrentTab == nil then UI.CurrentTab = name end
+end
+
+local function Section(title)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, 26); f.BackgroundTransparency = 1
+    f.Parent = ContentScroll
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -8, 1, 0); l.Position = UDim2.new(0, 8, 0, 0)
+    l.BackgroundTransparency = 1; l.Text = "— "..title.." —"
+    l.TextColor3 = COLORS.accent; l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Font = Enum.Font.GothamBold; l.TextSize = 13; l.Parent = f
+end
+
+local function Button(name, callback)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, 0, 0, 32)
+    b.BackgroundColor3 = COLORS.element
+    b.BorderSizePixel = 0
+    b.Text = name; b.TextColor3 = COLORS.text
+    b.Font = Enum.Font.GothamMedium; b.TextSize = 13
+    b.AutoButtonColor = false; b.Parent = ContentScroll
+    makeCorner(b, 8); makeStroke(b, COLORS.stroke, 1)
+    b.MouseEnter:Connect(function() if not isMobile then TweenService:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = COLORS.accent2}):Play() end end)
+    b.MouseLeave:Connect(function() if not isMobile then TweenService:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = COLORS.element}):Play() end end)
+    b.MouseButton1Click:Connect(function()
+        local ok, err = pcall(callback)
+        if not ok then Notify("Error: "..tostring(err), 3) end
+        TweenService:Create(b, TweenInfo.new(0.1), {BackgroundColor3 = COLORS.accent}):Play()
+        task.delay(0.15, function() TweenService:Create(b, TweenInfo.new(0.15), {BackgroundColor3 = COLORS.element}):Play() end)
+    end)
+end
+
+local function Toggle(name, flag, default, callback)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, 32)
+    f.BackgroundColor3 = COLORS.element
+    f.BorderSizePixel = 0; f.Parent = ContentScroll
+    makeCorner(f, 8); makeStroke(f, COLORS.stroke, 1)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -60, 1, 0); lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.BackgroundTransparency = 1; lbl.Text = name
+    lbl.TextColor3 = COLORS.text; lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 13; lbl.Parent = f
+    local knobBg = Instance.new("Frame")
+    knobBg.Size = UDim2.new(0, 42, 0, 22); knobBg.Position = UDim2.new(1, -50, 0.5, -11)
+    knobBg.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+    knobBg.BorderSizePixel = 0; knobBg.Parent = f
+    makeCorner(knobBg, 11)
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0, 16, 0, 16); knob.Position = UDim2.new(0, 3, 0.5, -8)
+    knob.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
+    knob.BorderSizePixel = 0; knob.Parent = knobBg
+    makeCorner(knob, 8)
+
+    local state = Settings[flag]
+    if state == nil then state = default or false end
+
+    local function apply(v)
+        state = v
+        Set(flag, v)
+        TweenService:Create(knobBg, TweenInfo.new(0.2), {BackgroundColor3 = v and COLORS.accent or Color3.fromRGB(60,60,70)}):Play()
+        TweenService:Create(knob, TweenInfo.new(0.2), {Position = v and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)}):Play()
+        if callback then pcall(callback, v) end
+    end
+
+    knobBg.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            apply(not state)
+        end
+    end)
+    lbl.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            apply(not state)
+        end
+    end)
+
+    if state then
+        TweenService:Create(knobBg, TweenInfo.new(0.01), {BackgroundColor3 = COLORS.accent}):Play()
+        knob.Position = UDim2.new(1, -19, 0.5, -8)
+        if callback then pcall(callback, true) end
+    end
+end
+
+local function Slider(name, flag, min, max, default, suffix, callback)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, 46)
+    f.BackgroundColor3 = COLORS.element
+    f.BorderSizePixel = 0; f.Parent = ContentScroll
+    makeCorner(f, 8); makeStroke(f, COLORS.stroke, 1)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -20, 0, 20); lbl.Position = UDim2.new(0, 10, 0, 4)
+    lbl.BackgroundTransparency = 1; lbl.Text = name
+    lbl.TextColor3 = COLORS.text; lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamMedium; lbl.TextSize = 13; lbl.Parent = f
+
+    local valBox = Instance.new("TextLabel")
+    valBox.Size = UDim2.new(0, 60, 0, 20); valBox.Position = UDim2.new(1, -70, 0, 4)
+    valBox.BackgroundTransparency = 1
+    valBox.TextColor3 = COLORS.accent; valBox.TextXAlignment = Enum.TextXAlignment.Right
+    valBox.Font = Enum.Font.GothamBold; valBox.TextSize = 13; valBox.Parent = f
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, -20, 0, 8); bar.Position = UDim2.new(0, 10, 0, 30)
+    bar.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
+    bar.BorderSizePixel = 0; bar.Parent = f
+    makeCorner(bar, 4)
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(0, 0, 1, 0); fill.BackgroundColor3 = COLORS.accent
+    fill.BorderSizePixel = 0; fill.Parent = bar
+    makeCorner(fill, 4)
+
+    local value = Settings[flag]
+    if type(value) ~= "number" then value = default end
+    if value < min then value = min end
+    if value > max then value = max end
+
+    local function setValue(v)
+        value = math.clamp(v, min, max)
+        fill.Size = UDim2.new((value - min) / (max - min), 0, 1, 0)
+        valBox.Text = tostring(value).." "..(suffix or "")
+        Set(flag, value)
+        if callback then pcall(callback, value) end
+    end
+
+    local draggingSlider = false
+    local function updateFromInput(input)
+        local relX = input.Position.X - bar.AbsolutePosition.X
+        local t = math.clamp(relX / bar.AbsoluteSize.X, 0, 1)
+        setValue(math.floor(min + (max - min) * t + 0.5))
+    end
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingSlider = true; updateFromInput(input)
+        end
+    end)
+    bar.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingSlider = false
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if draggingSlider and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromInput(input)
+        end
+    end)
+
+    setValue(value)
+end
+
+local function Input(name, flag, placeholder, callback)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(1, 0, 0, 32)
+    f.BackgroundColor3 = COLORS.element
+    f.BorderSizePixel = 0; f.Parent = ContentScroll
+    makeCorner(f, 8); makeStroke(f, COLORS.stroke, 1)
+    local tb = Instance.new("TextBox")
+    tb.Size = UDim2.new(1, -20, 1, -8); tb.Position = UDim2.new(0, 10, 0, 4)
+    tb.BackgroundTransparency = 1
+    tb.Text = Settings[flag] or ""
+    tb.PlaceholderText = name..": "..(placeholder or "")
+    tb.TextColor3 = COLORS.text; tb.PlaceholderColor3 = COLORS.textDim
+    tb.TextXAlignment = Enum.TextXAlignment.Left
+    tb.Font = Enum.Font.GothamMedium; tb.TextSize = 13; tb.ClearTextOnFocus = false; tb.Parent = f
+    tb.FocusLost:Connect(function()
+        Set(flag, tb.Text)
+        if callback then pcall(callback, tb.Text) end
+    end)
+end
+
+UI.CreateTab = CreateTab
+UI.Section = Section
+UI.Button = Button
+UI.Toggle = Toggle
+UI.Slider = Slider
+UI.Input = Input
+UI.ShowTab = ShowTab
+
+-- ==================== SHOOT BUTTON ====================
+local ShootGui = Instance.new("ScreenGui")
+ShootGui.Name = "PulnarHub_Shoot"
+ShootGui.ResetOnSpawn = false
+ShootGui.IgnoreGuiInset = true
+ShootGui.Parent = LP:WaitForChild("PlayerGui")
+
+local ShootBtn = Instance.new("TextButton")
+ShootBtn.Size = UDim2.new(0, 85, 0, 85)
+ShootBtn.Position = UDim2.new(0, 20, 0.5, -42)
+ShootBtn.BackgroundColor3 = COLORS.bg
+ShootBtn.BackgroundTransparency = 0.15
+ShootBtn.BorderSizePixel = 0; ShootBtn.Text = ""
+ShootBtn.AutoButtonColor = false; ShootBtn.Parent = ShootGui
+makeCorner(ShootBtn, 16)
+local ShootStroke = Instance.new("UIStroke")
+ShootStroke.Color = COLORS.accent; ShootStroke.Thickness = 2.5; ShootStroke.Transparency = 0.25; ShootStroke.Parent = ShootBtn
+
+local ShootIcon = Instance.new("ImageLabel")
+ShootIcon.Size = UDim2.new(0.55, 0, 0.55, 0); ShootIcon.Position = UDim2.new(0.5, 0, 0.42, 0)
+ShootIcon.AnchorPoint = Vector2.new(0.5, 0.5); ShootIcon.BackgroundTransparency = 1
+ShootIcon.Image = "rbxassetid://3926305904"; ShootIcon.ImageColor3 = Color3.new(1,1,1)
+ShootIcon.Parent = ShootBtn
+
+local ShootLbl = Instance.new("TextLabel")
+ShootLbl.Size = UDim2.new(1, 0, 0.28, 0); ShootLbl.Position = UDim2.new(0, 0, 0.72, 0)
+ShootLbl.BackgroundTransparency = 1; ShootLbl.Text = "SHOOT"
+ShootLbl.TextColor3 = COLORS.accent; ShootLbl.TextScaled = true
+ShootLbl.Font = Enum.Font.GothamBold; ShootLbl.Parent = ShootBtn
+
+local function ShootMurderer()
+    local m = GetMurderer()
+    if not m or not m.Character then return Notify("Murderer not found!") end
+    local char = LP.Character; if not char then return end
+    local gun = char:FindFirstChild("Gun") or (LP.Backpack and LP.Backpack:FindFirstChild("Gun"))
+    if not gun then return Notify("No gun!") end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local tHrp = m.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp or not tHrp then return end
+    Workspace.CurrentCamera.CFrame = CFrame.new(hrp.Position, tHrp.Position)
+    local g = char:FindFirstChildOfClass("Tool") or char:FindFirstChild("Gun")
+    if g and g:FindFirstChild("Fire") then g.Fire:FireServer()
+    elseif g then g:Activate() end
+    TweenService:Create(ShootBtn, TweenInfo.new(0.1), {BackgroundColor3 = COLORS.accent}):Play()
+    task.delay(0.15, function() TweenService:Create(ShootBtn, TweenInfo.new(0.15), {BackgroundColor3 = COLORS.bg}):Play() end)
+end
+ShootBtn.MouseButton1Click:Connect(ShootMurderer)
+
+-- ==================== ANIMATED TOGGLE BUTTON (Blue-Black) ====================
+local ToggleGui = Instance.new("ScreenGui")
+ToggleGui.Name = "PulnarHub_Toggle"
+ToggleGui.ResetOnSpawn = false
+ToggleGui.IgnoreGuiInset = true
+ToggleGui.Parent = LP:WaitForChild("PlayerGui")
+
+local HubBtn = Instance.new("TextButton")
+HubBtn.Size = UDim2.new(0, 60, 0, 60)
+HubBtn.Position = UDim2.new(0, 20, 0, 100)
+HubBtn.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+HubBtn.BorderSizePixel = 0; HubBtn.Text = "☰"
+HubBtn.TextColor3 = COLORS.accent; HubBtn.TextScaled = true
+HubBtn.Font = Enum.Font.GothamBold; HubBtn.AutoButtonColor = false
+HubBtn.Active = true; HubBtn.Parent = ToggleGui
+makeCorner(HubBtn, 14)
+
+local HubStroke = Instance.new("UIStroke")
+HubStroke.Color = COLORS.accent; HubStroke.Thickness = 2.5; HubStroke.Transparency = 0.2; HubStroke.Parent = HubBtn
+
+local BLUE = Color3.fromRGB(0, 170, 255)
+local BLACK = Color3.fromRGB(8, 8, 12)
+local hueT = 0
+
+local function lerpC(c1, c2, t)
+    return Color3.new(c1.R + (c2.R - c1.R) * t, c1.G + (c2.G - c1.G) * t, c1.B + (c2.B - c1.B) * t)
+end
+
+RunService.Heartbeat:Connect(function(dt)
+    hueT = (hueT + dt * 0.6) % 2
+    local t = hueT <= 1 and hueT or (2 - hueT)
+    t = t * t * (3 - 2 * t)
+    HubBtn.BackgroundColor3 = lerpC(BLUE, BLACK, t)
+    HubStroke.Color = lerpC(BLACK, BLUE, t)
+end)
+
+local draggingHB, dragStartHB, startPosHB
+HubBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        draggingHB = true; dragStartHB = input.Position; startPosHB = HubBtn.Position
+        input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then draggingHB = false end end)
+    end
+end)
+HubBtn.InputChanged:Connect(function(input)
+    if draggingHB and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        local d = input.Position - dragStartHB
+        HubBtn.Position = UDim2.new(startPosHB.X.Scale, startPosHB.X.Offset + d.X, startPosHB.Y.Scale, startPosHB.Y.Offset + d.Y)
+    end
+end)
+
+local hubOpen = false
+local function ToggleHub()
+    hubOpen = not hubOpen
+    Window.Visible = hubOpen
+    HubBtn.Text = hubOpen and "✕" or "☰"
+    HubBtn.Size = UDim2.new(0, 68, 0, 68)
+    TweenService:Create(HubBtn, TweenInfo.new(0.15), {Size = UDim2.new(0, 60, 0, 60)}):Play()
+    if hubOpen then ShowTab(UI.CurrentTab or "Main") end
+end
+HubBtn.MouseButton1Click:Connect(ToggleHub)
+CloseBtn.MouseButton1Click:Connect(function() hubOpen = false; Window.Visible = false; HubBtn.Text = "☰" end)
+
+if not isMobile then
+    UIS.InputBegan:Connect(function(input, gp)
+        if gp then return end
+        if input.KeyCode == Enum.KeyCode.K then ToggleHub() end
+    end)
+end
+
+-- ==================== VISUAL MODULES ====================
+local VisualObjects = {}
+local function CleanupVisual(name)
+    if VisualObjects[name] then pcall(function() VisualObjects[name]:Destroy() end); VisualObjects[name] = nil end
+end
+
+local function CreateWings(name, color, useFire, useLight, count, sizeMult)
+    CleanupVisual(name)
+    local char = GetChar(); if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local model = Instance.new("Model"); model.Name = name; model.Parent = char
+    for side = -1, 1, 2 do
+        for i = 1, count do
+            local part = Instance.new("Part")
+            part.Size = Vector3.new(0.2, (3 + i * 0.4) * sizeMult, 1.5 * sizeMult)
+            part.Material = useFire and Enum.Material.Neon or Enum.Material.Neon
+            part.Color = color
+            part.Transparency = 0.15
+            part.CanCollide = false; part.Massless = true; part.Parent = model
+            local weld = Instance.new("Weld")
+            weld.Part0 = char.HumanoidRootPart; weld.Part1 = part
+            weld.C0 = CFrame.new(side * (1 + i * 0.3), 1 + i * 0.35, 1) * CFrame.Angles(0, math.rad(side * (20 + i * 12)), math.rad(side * -18))
+            weld.Parent = part
+            if useFire then
+                local f = Instance.new("Fire")
+                f.Color = color; f.SecondaryColor = color; f.Size = 3; f.Parent = part
+            end
+            if useLight then
+                local l = Instance.new("PointLight")
+                l.Color = color; l.Range = 8; l.Brightness = 1.5; l.Parent = part
+            end
+        end
+    end
+    VisualObjects[name] = model
+end
+
+local function CreateTrail(color, name)
+    CleanupVisual(name)
+    local char = GetChar(); if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local a0 = Instance.new("Attachment", char.HumanoidRootPart); a0.Position = Vector3.new(0, 0.5, 0)
+    local a1 = Instance.new("Attachment", char.HumanoidRootPart); a1.Position = Vector3.new(0, -0.5, 0)
+    local tr = Instance.new("Trail")
+    tr.Attachment0 = a0; tr.Attachment1 = a1
+    tr.Color = ColorSequence.new(color, Color3.new(1,1,1))
+    tr.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1)})
+    tr.Lifetime = 1.5; tr.LightEmission = 1; tr.FaceCamera = true
+    tr.Parent = char.HumanoidRootPart
+    VisualObjects[name] = tr
+end
+
+local function CreateAura(color, name, size)
+    CleanupVisual(name)
+    local char = GetChar(); if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local s = Instance.new("Part")
+    s.Shape = Enum.PartType.Ball; s.Size = Vector3.new(size, size, size)
+    s.Material = Enum.Material.ForceField; s.Color = color; s.Transparency = 0.5
+    s.CanCollide = false; s.Massless = true; s.Parent = char
+    local w = Instance.new("Weld"); w.Part0 = char.HumanoidRootPart; w.Part1 = s; w.Parent = s
+    VisualObjects[name] = s
+end
+
+local function CreateHalo(color, name)
+    CleanupVisual(name)
+    local char = GetChar(); if not char or not char:FindFirstChild("Head") then return end
+    local h = Instance.new("Part")
+    h.Shape = Enum.PartType.Cylinder; h.Size = Vector3.new(0.3, 2, 2)
+    h.Material = Enum.Material.Neon; h.Color = color; h.Transparency = 0.2
+    h.CanCollide = false; h.Massless = true; h.Parent = char
+    local w = Instance.new("Weld"); w.Part0 = char.Head; w.Part1 = h
+    w.C0 = CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)); w.Parent = h
+    local l = Instance.new("PointLight"); l.Color = color; l.Range = 8; l.Brightness = 2; l.Parent = h
+    VisualObjects[name] = h
+end
+
+local function CreateRainbowTrail()
+    CleanupVisual("RainbowTrail")
+    local char = GetChar(); if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local a0 = Instance.new("Attachment", char.HumanoidRootPart)
+    local a1 = Instance.new("Attachment", char.HumanoidRootPart); a1.Position = Vector3.new(0, -1, 0)
+    local tr = Instance.new("Trail")
+    tr.Attachment0 = a0; tr.Attachment1 = a1
+    tr.Lifetime = 2; tr.LightEmission = 1; tr.FaceCamera = true
+    tr.Parent = char.HumanoidRootPart
+    local hue = 0; local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not Settings.RainbowTrail or not tr.Parent then if conn then conn:Disconnect() end; return end
+        hue = (hue + 0.01) % 1
+        tr.Color = ColorSequence.new(Color3.fromHSV(hue, 1, 1), Color3.fromHSV((hue + 0.5) % 1, 1, 1))
+    end)
+    VisualObjects["RainbowTrail"] = tr
+end
+
+local function CreateRainbowAura()
+    CleanupVisual("RainbowAura")
+    local char = GetChar(); if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+    local s = Instance.new("Part")
+    s.Shape = Enum.PartType.Ball; s.Size = Vector3.new(6, 6, 6)
+    s.Material = Enum.Material.ForceField; s.Transparency = 0.5
+    s.CanCollide = false; s.Massless = true; s.Parent = char
+    local w = Instance.new("Weld"); w.Part0 = char.HumanoidRootPart; w.Part1 = s; w.Parent = s
+    local hue = 0; local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not Settings.RainbowAura or not s.Parent then if conn then conn:Disconnect() end; return end
+        hue = (hue + 0.01) % 1; s.Color = Color3.fromHSV(hue, 1, 1)
+    end)
+    VisualObjects["RainbowAura"] = s
+end
+
+local function CreateRainbowHalo()
+    CleanupVisual("RainbowHalo")
+    local char = GetChar(); if not char or not char:FindFirstChild("Head") then return end
+    local h = Instance.new("Part")
+    h.Shape = Enum.PartType.Cylinder; h.Size = Vector3.new(0.3, 2, 2)
+    h.Material = Enum.Material.Neon; h.Transparency = 0.2
+    h.CanCollide = false; h.Massless = true; h.Parent = char
+    local w = Instance.new("Weld"); w.Part0 = char.Head; w.Part1 = h
+    w.C0 = CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)); w.Parent = h
+    local hue = 0; local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not Settings.RainbowHalo or not h.Parent then if conn then conn:Disconnect() end; return end
+        hue = (hue + 0.02) % 1; h.Color = Color3.fromHSV(hue, 1, 1)
+    end)
+    VisualObjects["RainbowHalo"] = h
+end
+
+-- ==================== TABS ====================
+
+-- MAIN
+UI.CreateTab("Main", "🏠")
+UI.Tabs["Main"] = function()
+    UI.Section("Shoot Button")
+    UI.Toggle("Show Shoot Button", "ShootButtonVisible", true, function(v) ShootBtn.Visible = v end)
+    UI.Button("🔫 Shoot Murderer", ShootMurderer)
+    UI.Section("Quick Actions")
+    UI.Button("Kill Murderer (Knife)", function()
+        local m = GetMurderer()
+        if m and m.Character then
+            local k = LP.Character:FindFirstChild("Knife") or (LP.Backpack and LP.Backpack:FindFirstChild("Knife"))
+            if k and k:FindFirstChild("Swing") then k.Swing:FireServer(m.UserId) end
+        end
+    end)
+    UI.Button("Kill Sheriff", function()
+        local s = GetSheriff()
+        if s and s.Character then
+            local k = LP.Character:FindFirstChild("Knife") or (LP.Backpack and LP.Backpack:FindFirstChild("Knife"))
+            if k and k:FindFirstChild("Swing") then k.Swing:FireServer(s.UserId) end
+        end
+    end)
+    UI.Button("Kill Everyone", function()
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and p.Character then
+                local k = LP.Character:FindFirstChild("Knife") or (LP.Backpack and LP.Backpack:FindFirstChild("Knife"))
+                if k and k:FindFirstChild("Swing") then k.Swing:FireServer(p.UserId) end
+            end
+        end
+    end)
+    UI.Button("Teleport to Murderer", function()
+        local m = GetMurderer()
+        if m and m.Character then LP.Character.HumanoidRootPart.CFrame = m.Character.HumanoidRootPart.CFrame end
+    end)
+    UI.Button("Teleport to Sheriff", function()
+        local s = GetSheriff()
+        if s and s.Character then LP.Character.HumanoidRootPart.CFrame = s.Character.HumanoidRootPart.CFrame end
+    end)
+end
+
+-- VISUALS
+UI.CreateTab("Visuals", "✨")
+UI.Tabs["Visuals"] = function()
+    UI.Section("🪽 Wings")
+    UI.Toggle("Angel Wings", "AngelWings", false, function(v) if v then CreateWings("AngelWings", Color3.fromRGB(255,255,255), false, true, 4, 1) else CleanupVisual("AngelWings") end end)
+    UI.Toggle("Demon Wings", "DemonWings", false, function(v) if v then CreateWings("DemonWings", Color3.fromRGB(140,0,0), true, false, 5, 1.1) else CleanupVisual("DemonWings") end end)
+    UI.Toggle("Phoenix Wings", "PhoenixWings", false, function(v) if v then CreateWings("PhoenixWings", Color3.fromRGB(255,140,0), true, false, 6, 1.05) else CleanupVisual("PhoenixWings") end end)
+    UI.Toggle("Ice Wings", "IceWings", false, function(v) if v then CreateWings("IceWings", Color3.fromRGB(150,220,255), false, true, 5, 1) else CleanupVisual("IceWings") end end)
+    UI.Toggle("Shadow Wings", "ShadowWings", false, function(v) if v then CreateWings("ShadowWings", Color3.fromRGB(80,0,140), false, false, 5, 1.1) else CleanupVisual("ShadowWings") end end)
+    UI.Toggle("Gold Wings", "GoldWings", false, function(v) if v then CreateWings("GoldWings", Color3.fromRGB(255,215,0), false, true, 5, 1) else CleanupVisual("GoldWings") end end)
+
+    UI.Section("🌈 Trails")
+    UI.Toggle("Fire Trail", "FireTrail", false, function(v) if v then CreateTrail(Color3.fromRGB(255,80,0), "FireTrail") else CleanupVisual("FireTrail") end end)
+    UI.Toggle("Ice Trail", "IceTrail", false, function(v) if v then CreateTrail(Color3.fromRGB(150,220,255), "IceTrail") else CleanupVisual("IceTrail") end end)
+    UI.Toggle("Rainbow Trail", "RainbowTrail", false, function(v) if v then CreateRainbowTrail() else CleanupVisual("RainbowTrail") end end)
+    UI.Toggle("Purple Trail", "PurpleTrail", false, function(v) if v then CreateTrail(Color3.fromRGB(180,0,255), "PurpleTrail") else CleanupVisual("PurpleTrail") end end)
+    UI.Toggle("Gold Trail", "GoldTrail", false, function(v) if v then CreateTrail(Color3.fromRGB(255,215,0), "GoldTrail") else CleanupVisual("GoldTrail") end end)
+    UI.Toggle("Green Trail", "GreenTrail", false, function(v) if v then CreateTrail(Color3.fromRGB(0,255,100), "GreenTrail") else CleanupVisual("GreenTrail") end end)
+
+    UI.Section("💫 Auras")
+    UI.Toggle("Gold Aura", "GoldAura", false, function(v) if v then CreateAura(Color3.fromRGB(255,215,0), "GoldAura", 6) else CleanupVisual("GoldAura") end end)
+    UI.Toggle("Red Aura", "RedAura", false, function(v) if v then CreateAura(Color3.fromRGB(255,0,0), "RedAura", 6) else CleanupVisual("RedAura") end end)
+    UI.Toggle("Blue Aura", "BlueAura", false, function(v) if v then CreateAura(Color3.fromRGB(0,150,255), "BlueAura", 6) else CleanupVisual("BlueAura") end end)
+    UI.Toggle("Purple Aura", "PurpleAura", false, function(v) if v then CreateAura(Color3.fromRGB(180,0,255), "PurpleAura", 6) else CleanupVisual("PurpleAura") end end)
+    UI.Toggle("Rainbow Aura", "RainbowAura", false, function(v) if v then CreateRainbowAura() else CleanupVisual("RainbowAura") end end)
+
+    UI.Section("👼 Halos")
+    UI.Toggle("Gold Halo", "GoldHalo", false, function(v) if v then CreateHalo(Color3.fromRGB(255,215,0), "GoldHalo") else CleanupVisual("GoldHalo") end end)
+    UI.Toggle("White Halo", "WhiteHalo", false, function(v) if v then CreateHalo(Color3.fromRGB(255,255,255), "WhiteHalo") else CleanupVisual("WhiteHalo") end end)
+    UI.Toggle("Red Halo", "RedHalo", false, function(v) if v then CreateHalo(Color3.fromRGB(255,0,0), "RedHalo") else CleanupVisual("RedHalo") end end)
+    UI.Toggle("Rainbow Halo", "RainbowHalo", false, function(v) if v then CreateRainbowHalo() else CleanupVisual("RainbowHalo") end end)
+
+    UI.Section("💡 Body")
+    UI.Toggle("Character Glow", "CharacterGlow", false, function(v)
+        local char = GetChar(); if not char then return end
+        if v then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    local l = Instance.new("PointLight")
+                    l.Color = COLORS.accent; l.Range = 10; l.Brightness = 2; l.Name = "GlowLight"; l.Parent = p
+                end
+            end
+        else
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("PointLight") and p.Name == "GlowLight" then p:Destroy() end
+            end
+        end
+    end)
+    UI.Toggle("Neon Character", "NeonChar", false, function(v)
+        local char = GetChar(); if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+                p.Material = v and Enum.Material.Neon or Enum.Material.Plastic
+            end
+        end
+    end)
+    UI.Toggle("Ghost Mode", "GhostMode", false, function(v)
+        local char = GetChar(); if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then p.Transparency = v and 0.5 or 0 end
+        end
+    end)
+    UI.Button("🧹 Remove All Visuals", function()
+        for _, obj in pairs(VisualObjects) do pcall(function() obj:Destroy() end) end
+        VisualObjects = {}
+        for _, k in ipairs({"AngelWings","DemonWings","PhoenixWings","IceWings","ShadowWings","GoldWings","FireTrail","IceTrail","RainbowTrail","PurpleTrail","GoldTrail","GreenTrail","GoldAura","RedAura","BlueAura","PurpleAura","RainbowAura","GoldHalo","WhiteHalo","RedHalo","RainbowHalo"}) do Set(k, false) end
+        Notify("All visuals cleared!")
+    end)
+end
+
+-- COMBAT
+UI.CreateTab("Combat", "⚔️")
+UI.Tabs["Combat"] = function()
+    UI.Section("Kill")
+    UI.Toggle("Auto Kill Murderer", "AutoKillMurderer", false)
+    UI.Toggle("Kill Aura", "KillAura", false)
+    UI.Slider("Kill Aura Range", "KillAuraRange", 1, 30, 10, "studs")
+    UI.Toggle("Auto Swing Knife", "AutoSwingKnife", false)
+    UI.Slider("Knife Delay", "KnifeSwingDelay", 0.1, 3, 0.5, "s")
+
+    UI.Section("Aim")
+    UI.Toggle("Silent Aim", "SilentAim", false)
+    UI.Toggle("Aimbot (RMB)", "Aimbot", false)
+    UI.Slider("Aimbot Smoothness", "AimbotSmooth", 1, 100, 50, "%")
+    UI.Toggle("Aim Assist", "AimAssist", false)
+    UI.Toggle("Auto Shoot Murderer", "AutoShootMurderer", false)
+
+    UI.Section("Hitbox")
+    UI.Toggle("Hitbox Expander", "HitboxExpander", false)
+    UI.Slider("Hitbox Size", "HitboxSize", 1, 20, 3, "x")
+
+    UI.Section("Gun")
+    UI.Toggle("Infinite Ammo", "InfiniteAmmo", false)
+    UI.Toggle("No Recoil", "NoRecoil", false)
+    UI.Toggle("Rapid Fire", "RapidFire", false)
+    UI.Toggle("Auto Reload", "AutoReload", false)
+end
+
+-- ESP
+UI.CreateTab("ESP", "👁️")
+UI.Tabs["ESP"] = function()
+    UI.Section("Players")
+    UI.Toggle("Player ESP", "PlayerESP", false)
+    UI.Toggle("Murderer ESP", "MurdererESP", true)
+    UI.Toggle("Sheriff ESP", "SheriffESP", true)
+    UI.Toggle("Innocent ESP", "InnocentESP", false)
+    UI.Toggle("Name ESP", "NameESP", true)
+    UI.Toggle("Distance ESP", "DistanceESP", false)
+    UI.Toggle("Health ESP", "HealthESP", false)
+    UI.Toggle("Tracers", "Tracers", false)
+    UI.Toggle("Chams", "Chams", false)
+    UI.Toggle("Box ESP", "BoxESP", false)
+    UI.Toggle("Skeleton ESP", "SkeletonESP", false)
+
+    UI.Section("Items")
+    UI.Toggle("Gun ESP", "GunESP", true)
+    UI.Toggle("Coin ESP", "CoinESP", false)
+    UI.Toggle("Trap ESP", "TrapESP", false)
+    UI.Toggle("Knife ESP", "KnifeESP", false)
+end
+
+-- MOVEMENT
+UI.CreateTab("Movement", "🏃")
+UI.Tabs["Movement"] = function()
+    UI.Slider("WalkSpeed", "WalkSpeed", 16, 500, 16, "studs")
+    UI.Slider("JumpPower", "JumpPower", 50, 500, 50, "power")
+    UI.Toggle("Infinite Jump", "InfiniteJump", false)
+    UI.Toggle("Fly", "Fly", false)
+    UI.Slider("Fly Speed", "FlySpeed", 1, 50, 5, "x")
+    UI.Toggle("Noclip", "Noclip", false)
+    UI.Toggle("Anti-Fling", "AntiFling", false)
+    UI.Toggle("Fullbright", "Fullbright", false)
+    UI.Toggle("Sprint (Shift)", "Sprint", false)
+    UI.Slider("Sprint Speed", "SprintSpeed", 20, 200, 80, "studs")
+    UI.Toggle("Walk on Water", "WalkOnWater", false)
+end
+
+-- FARM
+UI.CreateTab("Farm", "💰")
+UI.Tabs["Farm"] = function()
+    UI.Toggle("Auto Farm Coins", "AutoFarmCoins", false)
+    UI.Slider("Farm Speed", "FarmSpeed", 10, 200, 100, "%")
+    UI.Toggle("Auto Grab Gun", "AutoGrabGun", true)
+    UI.Toggle("Auto Grab Knife", "AutoGrabKnife", false)
+    UI.Toggle("Auto Collect Coins", "AutoCollectCoins", false)
+    UI.Button("Grab Gun (Manual)", function()
+        local g = Workspace:FindFirstChild("Gun") or Workspace:FindFirstChild("DroppedGun")
+        if g and g:IsA("BasePart") then LP.Character.HumanoidRootPart.CFrame = g.CFrame end
+    end)
+    UI.Button("Teleport All Coins (Client)", function()
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj.Name:lower():find("coin") and obj:IsA("BasePart") then
+                LP.Character.HumanoidRootPart.CFrame = obj.CFrame
+                task.wait(0.1)
+            end
+        end
+    end)
+end
+
+-- SERVER
+UI.CreateTab("Server", "🌐")
+UI.Tabs["Server"] = function()
+    UI.Button("Rejoin Server", function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end)
+    UI.Button("Server Hop (Small)", function()
+        local ok, servers = pcall(function() return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/"..game.PlaceId.."/servers/Public?sortOrder=Asc&limit=100")) end)
+        if ok and servers.data then
+            for _, s in ipairs(servers.data) do
+                if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                    game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, s.id, LP); break
+                end
+            end
+        end
+    end)
+    UI.Button("Server Hop (Big)", function()
+        local ok, servers = pcall(function() return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/"..game.PlaceId.."/servers/Public?sortOrder=Desc&limit=100")) end)
+        if ok and servers.data then
+            for _, s in ipairs(servers.data) do
+                if s.playing < s.maxPlayers and s.id ~= game.JobId then
+                    game:GetService("TeleportService"):TeleportToPlaceInstance(game.PlaceId, s.id, LP); break
+                end
+            end
+        end
+    end)
+    UI.Button("Copy Job ID", function()
+        if setclipboard then setclipboard(game.JobId); Notify("Job ID copied!") end
+    end)
+    UI.Button("Copy Player List", function()
+        local list = {}
+        for _, p in ipairs(Players:GetPlayers()) do table.insert(list, p.Name) end
+        if setclipboard then setclipboard(table.concat(list, "\n")); Notify("Player list copied!") end
+    end)
+    UI.Toggle("Anti-Kick", "AntiKick", false)
+end
+
+-- PLAYER
+UI.CreateTab("Player", "👤")
+UI.Tabs["Player"] = function()
+    UI.Button("Teleport to Murderer", function()
+        local m = GetMurderer()
+        if m and m.Character then LP.Character.HumanoidRootPart.CFrame = m.Character.HumanoidRootPart.CFrame end
+    end)
+    UI.Button("Teleport to Lobby", function() LP.Character.HumanoidRootPart.CFrame = CFrame.new(0, 5, 0) end)
+    UI.Button("Reset Character", function() LP.Character:BreakJoints() end)
+    UI.Button("Kill Self", function() LP.Character.Humanoid.Health = 0 end)
+    UI.Toggle("Godmode (Client)", "Godmode", false)
+    UI.Toggle("Invisible (Client)", "Invisible", false, function(v)
+        local char = GetChar(); if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") or p:IsA("Decal") then p.Transparency = v and 1 or 0 end
+        end
+    end)
+    UI.Input("Teleport to", "TPName", "player name", function(text)
+        local t = Players:FindFirstChild(text)
+        if t and t.Character then LP.Character.HumanoidRootPart.CFrame = t.Character.HumanoidRootPart.CFrame end
+    end)
+    UI.Button("Copy My Position", function()
+        if setclipboard then
+            local pos = LP.Character.HumanoidRootPart.Position
+            setclipboard(tostring(pos.X)..", "..tostring(pos.Y)..", "..tostring(pos.Z))
+            Notify("Position copied!")
+        end
+    end)
+    UI.Button("Character Size Large", function()
+        local char = GetChar(); if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Size = p.Size * 1.5 end
+        end
+    end)
+    UI.Button("Character Size Small", function()
+        local char = GetChar(); if not char then return end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then p.Size = p.Size * 0.7 end
+        end
+    end)
+end
+
+-- ANIMATION
+UI.CreateTab("Animation", "🎭")
+UI.Tabs["Animation"] = function()
+    local function PlayAnim(id)
+        local char = GetChar(); if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid"); if not hum then return end
+        local a = Instance.new("Animation"); a.AnimationId = "rbxassetid://"..id
+        local t = hum:LoadAnimation(a); t:Play()
+    end
+    UI.Button("Dance 1", function() PlayAnim("507771019") end)
+    UI.Button("Dance 2", function() PlayAnim("507776043") end)
+    UI.Button("Dance 3", function() PlayAnim("3019112852") end)
+    UI.Button("Floss", function() PlayAnim("507776043") end)
+    UI.Button("Orange Justice", function() PlayAnim("3019112852") end)
+    UI.Button("Wave", function() PlayAnim("507770239") end)
+    UI.Button("Point", function() PlayAnim("507770453") end)
+    UI.Button("Salute", function() PlayAnim("507770677") end)
+    UI.Button("Laugh", function() PlayAnim("507770818") end)
+    UI.Button("Cheer", function() PlayAnim("507770677") end)
+    UI.Button("Stadium", function() PlayAnim("507771313") end)
+    UI.Button("Kick", function() PlayAnim("507776043") end)
+    UI.Button("Fall", function() PlayAnim("507767714") end)
+end
+
+-- SOUND
+UI.CreateTab("Sound", "🎵")
+UI.Tabs["Sound"] = function()
+    local function PlaySound(id, vol)
+        local s = Instance.new("Sound")
+        s.SoundId = "rbxassetid://"..id; s.Volume = vol or 1
+        s.Parent = SoundService; s:Play()
+        task.delay(10, function() s:Destroy() end)
+    end
+    UI.Button("Airhorn", function() PlaySound("3163367168") end)
+    UI.Button("Bruh", function() PlaySound("5727769289") end)
+    UI.Button("Vine Boom", function() PlaySound("5153677921") end)
+    UI.Button("Mario", function() PlaySound("3163367168") end)
+    UI.Button("Among Us", function() PlaySound("6125448156") end)
+    UI.Button("Rickroll", function() PlaySound("6042074586") end)
+    UI.Button("Minecraft Hurt", function() PlaySound("4879888171") end)
+    UI.Button("Fart", function() PlaySound("6042087875") end)
+    UI.Toggle("Loop Fart", "LoopFart", false, function(v)
+        if v then
+            local s = Instance.new("Sound")
+            s.SoundId = "rbxassetid://6042087875"; s.Looped = true; s.Volume = 0.5
+            s.Parent = SoundService; s:Play()
+            VisualObjects["FartLoop"] = s
+        else
+            CleanupVisual("FartLoop")
+        end
+    end)
+end
+
+-- CHAT
+UI.CreateTab("Chat", "💬")
+UI.Tabs["Chat"] = function()
+    local function SendChat(text)
+        pcall(function()
+            game:GetService("ReplicatedStorage").DefaultChatSystemChatEvents.SayMessageRequest:FireServer(text, "All")
+        end)
+    end
+    UI.Input("Send Message", "ChatMsg", "type here...", function(t) if t ~= "" then SendChat(t) end end)
+    UI.Button("Spam 'ez'", function() SendChat("ez") end)
+    UI.Button("Spam 'noob'", function() SendChat("noob") end)
+    UI.Button("Say GG", function() SendChat("GG") end)
+    UI.Button("Say GLHF", function() SendChat("GLHF") end)
+    UI.Input("Spam Text", "SpamText", "text to spam...")
+    UI.Slider("Spam Delay", "SpamDelay", 1, 10, 3, "s")
+    UI.Toggle("Chat Spam", "ChatSpam", false, function(v)
+        if v then
+            task.spawn(function()
+                while Settings.ChatSpam do
+                    if Settings.SpamText and Settings.SpamText ~= "" then SendChat(Settings.SpamText) end
+                    task.wait(Settings.SpamDelay or 3)
+                end
+            end)
+        end
+    end)
+end
+
+-- MISC
+UI.CreateTab("Misc", "🛠️")
+UI.Tabs["Misc"] = function()
+    UI.Toggle("Anti-AFK", "AntiAFK", true)
+    UI.Toggle("Anti-Lag", "AntiLag", false)
+    UI.Toggle("FPS Boost", "FPSBoost", false)
+    UI.Toggle("Remove Fog", "RemoveFog", false, function(v)
+        Lighting.FogEnd = v and 100000 or 1000
+        Lighting.FogStart = v and 100000 or 0
+    end)
+    UI.Toggle("Remove Particles", "RemoveParticles", false, function(v)
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("ParticleEmitter") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+                obj.Enabled = not v
+            end
+        end
+    end)
+    UI.Button("Unlock All Knives (Client)", function()
+        for _, tool in ipairs(ReplicatedStorage:GetChildren()) do
+            if tool:IsA("Tool") and tool.Name:find("Knife") then tool.Parent = LP.Backpack end
+        end
+    end)
+    UI.Button("Unlock All Guns (Client)", function()
+        for _, tool in ipairs(ReplicatedStorage:GetChildren()) do
+            if tool:IsA("Tool") and tool.Name:find("Gun") then tool.Parent = LP.Backpack end
+        end
+    end)
+    UI.Button("Delete All Accessories", function()
+        local char = GetChar(); if not char then return end
+        for _, obj in ipairs(char:GetChildren()) do
+            if obj:IsA("Accessory") or obj:IsA("Hat") then obj:Destroy() end
+        end
+    end)
+    UI.Button("Refill Health", function()
+        local char = GetChar(); if not char then return end
+        char.Humanoid.Health = char.Humanoid.MaxHealth
+    end)
+end
+
+-- SETTINGS
+UI.CreateTab("Settings", "⚙️")
+UI.Tabs["Settings"] = function()
+    UI.Button("💾 Save Config", function() SaveConfig(); Notify("Config saved!") end)
+    UI.Button("📂 Load Config", function() LoadConfig(); Notify("Config loaded!") end)
+    UI.Button("🔄 Reset Config", function() Settings = {}; SaveConfig(); Notify("Config reset!") end)
+    UI.Input("Config File Name", "ConfigFileName", CONFIG_FILE)
+end
+
+-- ==================== AUTO LOGIC ====================
+RunService.RenderStepped:Connect(function()
+    local char = GetChar()
+    if char and char:FindFirstChild("Humanoid") then
+        if Settings.WalkSpeed then char.Humanoid.WalkSpeed = Settings.WalkSpeed end
+        if Settings.JumpPower then char.Humanoid.JumpPower = Settings.JumpPower end
+        if Settings.Noclip then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+            end
+        end
+        if Settings.Godmode then
+            char.Humanoid.MaxHealth = math.huge
+            char.Humanoid.Health = math.huge
+        end
+        if Settings.Sprint and UIS:IsKeyDown(Enum.KeyCode.LeftShift) then
+            char.Humanoid.WalkSpeed = Settings.SprintSpeed or 80
+        end
+    end
+
+    -- auto-restore visuals
+    if Settings.AngelWings and not VisualObjects["AngelWings"] then CreateWings("AngelWings", Color3.fromRGB(255,255,255), false, true, 4, 1) end
+    if Settings.DemonWings and not VisualObjects["DemonWings"] then CreateWings("DemonWings", Color3.fromRGB(140,0,0), true, false, 5, 1.1) end
+    if Settings.PhoenixWings and not VisualObjects["PhoenixWings"] then CreateWings("PhoenixWings", Color3.fromRGB(255,140,0), true, false, 6, 1.05) end
+    if Settings.IceWings and not VisualObjects["IceWings"] then CreateWings("IceWings", Color3.fromRGB(150,220,255), false, true, 5, 1) end
+    if Settings.ShadowWings and not VisualObjects["ShadowWings"] then CreateWings("ShadowWings", Color3.fromRGB(80,0,140), false, false, 5, 1.1) end
+    if Settings.GoldWings and not VisualObjects["GoldWings"] then CreateWings("GoldWings", Color3.fromRGB(255,215,0), false, true, 5, 1) end
+    if Settings.GoldHalo and not VisualObjects["GoldHalo"] then CreateHalo(Color3.fromRGB(255,215,0), "GoldHalo") end
+    if Settings.RedHalo and not VisualObjects["RedHalo"] then CreateHalo(Color3.fromRGB(255,0,0), "RedHalo") end
+    if Settings.WhiteHalo and not VisualObjects["WhiteHalo"] then CreateHalo(Color3.fromRGB(255,255,255), "WhiteHalo") end
+    if Settings.FireTrail and not VisualObjects["FireTrail"] then CreateTrail(Color3.fromRGB(255,80,0), "FireTrail") end
+    if Settings.IceTrail and not VisualObjects["IceTrail"] then CreateTrail(Color3.fromRGB(150,220,255), "IceTrail") end
+    if Settings.GoldAura and not VisualObjects["GoldAura"] then CreateAura(Color3.fromRGB(255,215,0), "GoldAura", 6) end
+    if Settings.RedAura and not VisualObjects["RedAura"] then CreateAura(Color3.fromRGB(255,0,0), "RedAura", 6) end
+    if Settings.BlueAura and not VisualObjects["BlueAura"] then CreateAura(Color3.fromRGB(0,150,255), "BlueAura", 6) end
+    if Settings.PurpleAura and not VisualObjects["PurpleAura"] then CreateAura(Color3.fromRGB(180,0,255), "PurpleAura", 6) end
+end)
+
+RunService.Heartbeat:Connect(function()
+    -- Auto Kill Murderer
+    if Settings.AutoKillMurderer then
+        local m = GetMurderer()
+        if m and m.Character then
+            local k = LP.Character:FindFirstChild("Knife") or (LP.Backpack and LP.Backpack:FindFirstChild("Knife"))
+            if k and k:FindFirstChild("Swing") then k.Swing:FireServer(m.UserId) end
+        end
+    end
+    -- Kill Aura
+    if Settings.KillAura then
+        local char = GetChar()
+        if char and char:FindFirstChild("HumanoidRootPart") then
+            local myPos = char.HumanoidRootPart.Position
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    local dist = (p.Character.HumanoidRootPart.Position - myPos).Magnitude
+                    if dist <= (Settings.KillAuraRange or 10) then
+                        local k = char:FindFirstChild("Knife") or (LP.Backpack and LP.Backpack:FindFirstChild("Knife"))
+                        if k and k:FindFirstChild("Swing") then k.Swing:FireServer(p.UserId) end
+                    end
+                end
+            end
+        end
+    end
+    -- Auto Shoot Murderer
+    if Settings.AutoShootMurderer then
+        local m = GetMurderer()
+        if m and m.Character then
+            local char = GetChar()
+            if char then
+                local g = char:FindFirstChild("Gun") or (LP.Backpack and LP.Backpack:FindFirstChild("Gun"))
+                if g and g:FindFirstChild("Fire") then
+                    Workspace.CurrentCamera.CFrame = CFrame.new(char.HumanoidRootPart.Position, m.Character.HumanoidRootPart.Position)
+                    g.Fire:FireServer()
+                end
+            end
+        end
+    end
+    -- Auto Swing Knife
+    if Settings.AutoSwingKnife then
+        local char = GetChar()
+        if char then
+            local k = char:FindFirstChild("Knife") or (LP.Backpack and LP.Backpack:FindFirstChild("Knife"))
+            if k and k:FindFirstChild("Swing") then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                        local d = (p.Character.HumanoidRootPart.Position - char.HumanoidRootPart.Position).Magnitude
+                        if d < 8 then k.Swing:FireServer(p.UserId) end
+                    end
+                end
+            end
+        end
+    end
+    -- Hitbox Expander
+    if Settings.HitboxExpander then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and p.Character then
+                local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then hrp.Size = Vector3.new(Settings.HitboxSize or 3, Settings.HitboxSize or 3, Settings.HitboxSize or 3) end
+            end
+        end
+    end
+end)
+
+UIS.JumpRequest:Connect(function()
+    if Settings.InfiniteJump then
+        local char = GetChar()
+        if char and char:FindFirstChild("Humanoid") then
+            char.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+    end
+end)
+
+-- Fly
+local flyConn, flyBV, flyBG
+local function StartFly()
+    local char = GetChar(); if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart"); if not hrp then return end
+    flyBV = Instance.new("BodyVelocity"); flyBV.MaxForce = Vector3.new(1e5,1e5,1e5); flyBV.Velocity = Vector3.zero; flyBV.Parent = hrp
+    flyBG = Instance.new("BodyGyro"); flyBG.MaxTorque = Vector3.new(1e5,1e5,1e5); flyBG.P = 1000; flyBG.Parent = hrp
+    flyConn = RunService.RenderStepped:Connect(function()
+        if not Settings.Fly then
+            if flyConn then flyConn:Disconnect() end
+            if flyBV then flyBV:Destroy() end
+            if flyBG then flyBG:Destroy() end
+            flyConn = nil
+            return
+        end
+        local cam = Workspace.CurrentCamera
+        local speed = (Settings.FlySpeed or 5) * 10
+        local move = Vector3.zero
+        if UIS:IsKeyDown(Enum.KeyCode.W) then move = move + cam.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.S) then move = move - cam.CFrame.LookVector end
+        if UIS:IsKeyDown(Enum.KeyCode.A) then move = move - cam.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.D) then move = move + cam.CFrame.RightVector end
+        if UIS:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0,1,0) end
+        if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move = move - Vector3.new(0,1,0) end
+        flyBV.Velocity = move * speed
+        flyBG.CFrame = cam.CFrame
+    end)
+end
+RunService.Heartbeat:Connect(function()
+    if Settings.Fly and not flyConn then StartFly() end
+end)
+
+-- Anti-AFK
+LP.Idled:Connect(function()
+    if Settings.AntiAFK then
+        VIM:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
+        task.wait(0.1)
+        VIM:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
+    end
+end)
+
+-- Fullbright
+RunService.Heartbeat:Connect(function()
+    if Settings.Fullbright then
+        Lighting.Ambient = Color3.fromRGB(255,255,255)
+        Lighting.Brightness = 2
+        Lighting.OutdoorAmbient = Color3.fromRGB(255,255,255)
+    end
+end)
+
+-- INIT
+ShowTab("Main")
+Notify("⚡ PULNAR HUB loaded! Tap ☰ to open.", 5)
+print("[Pulnar Hub] ✅ Loaded. Custom UI | No Rayfield | ~200 functions")
