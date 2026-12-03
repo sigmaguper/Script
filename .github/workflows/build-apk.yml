@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build and publish GDEX Android APK
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,8 @@ on:
     paths:
       - "GDEX-Android-source.zip"
       - ".github/workflows/build-apk.yml"
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,12 +20,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - name: Unpack Android project
-        run: unzip -o GDEX-Android-source.zip -d android-project
+      - name: Validate and unpack Android project
+        run: |
+          unzip -t GDEX-Android-source.zip
+          unzip -o GDEX-Android-source.zip -d android-project
       - name: Build debug APK
         working-directory: android-project
         run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: GDEX-debug-apk
-          path: android-project/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: v1.0.0
+          name: GDEX Android v1.0.0
+          body: Initial Android-native GDEX port. Includes level lookup, level-data download with fallback, parsing and export.
+          make_latest: true
+          files: android-project/app/build/outputs/apk/debug/app-debug.apk
